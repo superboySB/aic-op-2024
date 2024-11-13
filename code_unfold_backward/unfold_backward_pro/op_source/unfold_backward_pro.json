@@ -1,0 +1,90 @@
+[
+    {
+        "op": "UnfoldBackward",
+        "language": "cpp",
+        "input_desc": [
+            {
+                "name": "grad_in",
+                "param_type": "required",
+                "format": [
+                    "ND",
+                    "ND"
+                ],
+                "type": [
+                    "fp16",
+                    "float",
+                    "int",
+                    "long"
+                ]
+            },
+            {
+                "name": "idx_dim",
+                "param_type": "required",
+                "format": [
+                    "ND",
+                    "ND"
+                ],
+                "type": [
+                    "int64",
+                    "int64",
+                    "int64",
+                    "int64"
+                ]
+            }
+        ],
+        "output_desc": [
+            {
+                "name": "grad_out",
+                "param_type": "required",
+                "format": [
+                    "ND",
+                    "ND"
+                ],
+                "type": [
+                    "fp16",
+                    "float",
+                    "int",
+                    "long"
+                ]
+            }
+        ],
+        "attr": [
+            {
+              "name": "size",
+              "param_type": "required",
+              "type": "int64",
+              "default_value": 0
+            },
+            {
+              "name": "step",
+              "param_type": "required",
+              "type": "int64",
+              "default_value": 0
+            },
+            {
+              "name": "grad_in_dim_stride",
+              "param_type": "required",
+              "type": "int64",
+              "default_value": 0
+            },
+            {
+              "name": "grad_in_last_dim_stride",
+              "param_type": "required",
+              "type": "int64",
+              "default_value": 0
+            },
+            {
+              "name": "grad_in_dim_size",
+              "param_type": "required",
+              "type": "int64",
+              "default_value": 0
+            },
+            {
+              "name": "grad_out_dim_stride",
+              "param_type": "required",
+              "type": "int64",
+              "default_value": 0
+            }
+        ]
+    }
+]
