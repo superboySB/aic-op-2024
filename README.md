@@ -1,7 +1,7 @@
 # aic-op-2024
 “天翼云息壤杯”高校AI大赛 BIT-LINC队伍方案
 
-考虑到一些license限制，我们搬到gitee上做后续开发吧
+目前主要参与的是`NLLLoss`赛道。考虑到一些license限制，我们在正赛阶段会搬到[gitee](https://gitee.com/superboySB/aic-op-2024)上做后续开发吧
 
 ## 学习资料
 根据[比赛地址](https://aic.modelers.cn/vse/aic-op?type=entry&t_id=21)提示，有一些相关链接可以先学：
