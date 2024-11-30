@@ -23,15 +23,14 @@ python setup.py develop
 
 ### 第三步
 开始魔改，这里先让GPT写了一波
-```sh
-https://chatgpt.com/share/674a86a4-f61c-8008-84e6-332f3288dfb0
-```
 
 ## 其它学习资料
 根据[比赛地址](https://aic.modelers.cn/vse/aic-op?type=entry&t_id=21)提示，有一些相关链接可以先学：
 
 ### Ascend 提供了一些实现好的算子的开发示例
 https://gitee.com/ascend/samples
+https://gitee.com/ascend/samples/tree/master/operator/ascendc
+https://gitee.com/ascend/samples/tree/cff44e32dad2f251bc5e1369f481ba5eb78fa22d/operator_contrib/MseLossSample/FrameworkLaunch/MseLoss
 
 ### NLLLossGrad 算子优化
 https://aic.modelers.cn/vse/aic-op
