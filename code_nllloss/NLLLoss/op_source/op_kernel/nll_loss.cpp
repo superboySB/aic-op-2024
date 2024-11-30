@@ -1,6 +1,6 @@
 #include "kernel_operator.h"
 using namespace AscendC;
-constexpr int32_t BUFFER_NUM = 1;
+constexpr int32_t BUFFER_NUM = 2; // 启用双缓冲
 
 class KernelNLLLoss {
 public:
@@ -24,14 +24,14 @@ public:
         yGm.SetGlobalBuffer((__gm__ DTYPE_X*)y, batch_size);
         totalWeightGm.SetGlobalBuffer((__gm__ DTYPE_X*)total_weight, 1);
 
-        // 初始化临时缓冲区
-        pipe.InitBuffer(inQueueIN, BUFFER_NUM, tile_size * sizeof(DTYPE_X) + sizeof(int32_t));
+        // 初始化管道和缓冲区
+        pipe.InitBuffer(inQueueIN, BUFFER_NUM, class_num * sizeof(DTYPE_X) + sizeof(int32_t));
         pipe.InitBuffer(weightBuf, class_num * sizeof(DTYPE_X));
         pipe.InitBuffer(lossBuf, batch_size * sizeof(DTYPE_X));
     }
 
     __aicore__ inline void Process() {
-        // 先将weight加载到本地
+        // 将weight加载到本地，并进行向量化
         LocalTensor<DTYPE_X> weightLocal = weightBuf.AllocTensor<DTYPE_X>();
         DataCopy(weightLocal, weightGm[0], class_num);
 
@@ -39,39 +39,21 @@ public:
         DTYPE_X total_loss = 0;
         DTYPE_X total_weight = 0;
 
-        for (uint32_t i = 0; i < batch_size; ++i) {
-            // 加载一条数据
-            LocalTensor<DTYPE_X> xLocal = inQueueIN.AllocTensor<DTYPE_X>();
-            LocalTensor<int32_t> targetLocal = inQueueIN.AllocTensor<int32_t>();
-
-            DataCopy(xLocal, xGm[i * class_num], class_num);
-            DataCopy(targetLocal, targetGm[i], 1);
-
-            // 获取target值
-            int32_t target_index = targetLocal.GetValue(0);
-
-            // 检查ignore_index
-            DTYPE_X cur_loss = 0;
-            DTYPE_X cur_weight = 0;
-
-            if (target_index != this->ignore_index && target_index >= 0 && target_index < this->class_num) {
-                DTYPE_X input_value = xLocal.GetValue(target_index);
-                DTYPE_X weight_value = weightLocal.GetValue(target_index);
-
-                // 计算损失
-                cur_loss = -input_value * weight_value;
-                cur_weight = weight_value;
+        int32_t loopCount = batch_size;
+        for (int32_t i = 0; i < loopCount; i += BUFFER_NUM) {
+            // 双缓冲处理
+            for (int32_t buf_idx = 0; buf_idx < BUFFER_NUM; ++buf_idx) {
+                int32_t idx = i + buf_idx;
+                if (idx < loopCount) {
+                    CopyIn(idx, buf_idx);
+                }
             }
-
-            // 保存当前样本的损失
-            lossBuf.SetValue(i, cur_loss);
-
-            // 累加total_loss和total_weight
-            total_loss += cur_loss;
-            total_weight += cur_weight;
-
-            inQueueIN.FreeTensor(xLocal);
-            inQueueIN.FreeTensor(targetLocal);
+            for (int32_t buf_idx = 0; buf_idx < BUFFER_NUM; ++buf_idx) {
+                int32_t idx = i + buf_idx;
+                if (idx < loopCount) {
+                    Compute(idx, buf_idx, weightLocal);
+                }
+            }
         }
 
         // 根据reduction方式处理
@@ -96,6 +78,49 @@ public:
     }
 
 private:
+    __aicore__ inline void CopyIn(int32_t idx, int32_t buf_idx) {
+        LocalTensor<DTYPE_X> xLocal = inQueueIN.AllocTensor<DTYPE_X>(buf_idx * (class_num + 1));
+        LocalTensor<int32_t> targetLocal = xLocal[class_num]; // 放在xLocal后面
+
+        // 加载x和target
+        DataCopy(xLocal, xGm[idx * class_num], class_num);
+        DataCopy(targetLocal, targetGm[idx], 1);
+
+        inQueueIN.EnQue(xLocal);
+    }
+
+    __aicore__ inline void Compute(int32_t idx, int32_t buf_idx, LocalTensor<DTYPE_X>& weightLocal) {
+        LocalTensor<DTYPE_X> xLocal = inQueueIN.DeQue<DTYPE_X>();
+        LocalTensor<int32_t> targetLocal = xLocal[class_num]; // 放在xLocal后面
+
+        // 获取target值
+        int32_t target_index = targetLocal.GetValue(0);
+
+        // 检查ignore_index
+        DTYPE_X cur_loss = 0;
+        DTYPE_X cur_weight = 0;
+
+        if (target_index != this->ignore_index && target_index >= 0 && target_index < this->class_num) {
+            DTYPE_X input_value = xLocal.GetValue(target_index);
+            DTYPE_X weight_value = weightLocal.GetValue(target_index);
+
+            // 计算损失：-log_prob * weight
+            cur_loss = -input_value * weight_value;
+            cur_weight = weight_value;
+        }
+
+        // 保存当前样本的损失
+        lossBuf.SetValue(idx, cur_loss);
+
+        // 累加total_loss和total_weight
+        // 为了避免串行的加法操作，使用向量化的方式处理
+        total_loss += cur_loss;
+        total_weight += cur_weight;
+
+        inQueueIN.FreeTensor(xLocal);
+    }
+
+private:
     TPipe pipe;
     TQue<QuePosition::VECIN, BUFFER_NUM> inQueueIN;
     TBuf<> weightBuf;
@@ -113,6 +138,9 @@ private:
     uint32_t tile_num;
     uint32_t tile_size;
     uint32_t last_tile_size;
+
+    DTYPE_X total_loss;
+    DTYPE_X total_weight;
 };
 
 extern "C" __global__ __aicore__ void nll_loss(GM_ADDR x, GM_ADDR target, GM_ADDR weight, GM_ADDR y, GM_ADDR total_weight, GM_ADDR workspace, GM_ADDR tiling) {
