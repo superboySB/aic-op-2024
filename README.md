@@ -18,8 +18,20 @@ cd pytorch
 python setup.py develop
 ```
 
+### 第二步
+看一下torch的优化，都在什么地方被抄到ascend的，可能这里有：https://gitee.com/ascend/samples
+
+### 第三步
+开始魔改，这里先让GPT写了一波
+```sh
+https://chatgpt.com/share/674a86a4-f61c-8008-84e6-332f3288dfb0
+```
+
 ## 其它学习资料
 根据[比赛地址](https://aic.modelers.cn/vse/aic-op?type=entry&t_id=21)提示，有一些相关链接可以先学：
+
+### Ascend 提供了一些实现好的算子的开发示例
+https://gitee.com/ascend/samples
 
 ### NLLLossGrad 算子优化
 https://aic.modelers.cn/vse/aic-op
