@@ -20,7 +20,7 @@ public:
 
         xGm.SetGlobalBuffer((__gm__ DTYPE_X*)x, batch_size * class_num);
 
-        // 假设target已是int32类型，如需int64支持，需要额外逻辑
+        // 假设target是int32类型
         GlobalTensor<int32_t> targetIntGm;
         targetIntGm.SetGlobalBuffer((__gm__ int32_t*)target, batch_size);
         targetGmInt = targetIntGm;
@@ -29,31 +29,23 @@ public:
         yGm.SetGlobalBuffer((__gm__ DTYPE_X*)y, batch_size);
         totalWeightGm.SetGlobalBuffer((__gm__ DTYPE_X*)total_weight_addr, 1);
 
-        // 初始化管道和缓冲区
-        // 根据需要的大小初始化
-        // inQueueIN 缓冲区大小：class_num个DTYPE_X + 1个int32
         pipe.InitBuffer(inQueueIN, BUFFER_NUM, class_num * sizeof(DTYPE_X) + sizeof(int32_t));
-        // weightBuf：存储class_num个DTYPE_X
         pipe.InitBuffer(weightBuf, class_num * sizeof(DTYPE_X));
-        // lossBuf：存储batch_size个DTYPE_X
         pipe.InitBuffer(lossBuf, batch_size * sizeof(DTYPE_X));
 
-        // 使用float类型做累计，避免half运算问题
-        total_loss = 0.0f;
-        total_weight = 0.0f;
+        // 使用int记录总损失和权重，避免在半精度或bf16上运算
+        total_loss = 0;
+        total_weight = 0;
     }
 
     __aicore__ inline void Process() {
-        // 将weight加载到本地（无参数版本的AllocTensor，只能alloc预先定义好的大小）
         LocalTensor<DTYPE_X> weightLocal = weightBuf.AllocTensor<DTYPE_X>();
         DataCopy(weightLocal, weightGm[0], class_num);
 
-        // 分配用于none模式loss存储的本地tensor
         LocalTensor<DTYPE_X> lossLocal = lossBuf.AllocTensor<DTYPE_X>();
 
         int32_t loopCount = (int32_t)batch_size;
         for (int32_t i = 0; i < loopCount; i += BUFFER_NUM) {
-            // 双缓冲加载输入
             for (int32_t buf_idx = 0; buf_idx < BUFFER_NUM; ++buf_idx) {
                 int32_t idx = i + buf_idx;
                 if (idx < loopCount) {
@@ -61,7 +53,6 @@ public:
                 }
             }
 
-            // 计算
             for (int32_t buf_idx = 0; buf_idx < BUFFER_NUM; ++buf_idx) {
                 int32_t idx = i + buf_idx;
                 if (idx < loopCount) {
@@ -70,32 +61,35 @@ public:
             }
         }
 
-        float final_loss = total_loss;
-        float final_weight = total_weight;
+        // final_loss和final_weight存的是int类型，现在需要根据mode输出
+        int final_loss_int = total_loss;
+        int final_weight_int = total_weight;
 
+        // 问题点：不能在半精度或bf16上直接比较或运算
+        // 解决方法：用int判断，再在float上做除法，然后将结果转换回DTYPE_X
         if (this->mode == 1) { // mean
-            float output_f = 0.0f;
-            if (final_weight != 0.0f) {
-                output_f = final_loss / final_weight;
+            DTYPE_X output = (DTYPE_X)0;
+            if (final_weight_int != 0) {
+                float out_f = (float)final_loss_int / (float)final_weight_int;
+                output = (DTYPE_X)out_f; // 只做一次类型转换，不在bf16/half上运算
             }
-            yGm.SetValue(0, (DTYPE_X)output_f);
+            yGm.SetValue(0, output);
         } else if (this->mode == 2) { // sum
-            yGm.SetValue(0, (DTYPE_X)final_loss);
+            DTYPE_X out_sum = (DTYPE_X)((float)final_loss_int); 
+            yGm.SetValue(0, out_sum);
         } else { // none
             DataCopy(yGm[0], lossLocal, batch_size);
         }
 
-        // 设置total_weight
-        totalWeightGm.SetValue(0, (DTYPE_X)final_weight);
+        DTYPE_X tw_out = (DTYPE_X)((float)final_weight_int);
+        totalWeightGm.SetValue(0, tw_out);
 
-        // 释放缓冲区
         lossBuf.FreeTensor(lossLocal);
         weightBuf.FreeTensor(weightLocal);
     }
 
 private:
     __aicore__ inline void CopyIn(int32_t idx, int32_t buf_idx) {
-        // 不传入大小参数，直接AllocTensor
         LocalTensor<DTYPE_X> xLocal = inQueueIN.AllocTensor<DTYPE_X>();
         LocalTensor<int32_t> targetLocal = inQueueIN.AllocTensor<int32_t>();
 
@@ -112,25 +106,23 @@ private:
 
         int32_t target_index = targetLocal.GetValue(0);
 
-        DTYPE_X cur_loss = (DTYPE_X)0.0f;
-        DTYPE_X cur_weight_val = (DTYPE_X)0.0f;
-
+        DTYPE_X cur_loss = (DTYPE_X)0;
+        // 不在半精度上进行算术运算，用float中转
         if (target_index != this->ignore_index && target_index >= 0 && target_index < (int32_t)this->class_num) {
-            float input_val_f = (float)xLocal.GetValue((uint32_t)target_index);
-            float weight_val_f = (float)weightLocal.GetValue((uint32_t)target_index);
+            DTYPE_X input_val = xLocal.GetValue((uint32_t)target_index);
+            DTYPE_X weight_val = weightLocal.GetValue((uint32_t)target_index);
 
-            float cur_loss_f = -input_val_f * weight_val_f;
-            float cur_weight_f = weight_val_f;
-
+            float iv = (float)input_val;
+            float wv = (float)weight_val;
+            float cur_loss_f = -iv * wv; // 在float上做运算
             cur_loss = (DTYPE_X)cur_loss_f;
-            cur_weight_val = (DTYPE_X)cur_weight_f;
 
-            total_loss += cur_loss_f;
-            total_weight += cur_weight_f;
+            // 使用int累加避免在bf16/half上加法
+            total_loss += (int)cur_loss_f;
+            total_weight += (int)wv;
         } else {
-            // ignore的样本不参与计算
-            total_loss += 0.0f;
-            total_weight += 0.0f;
+            total_loss += 0;
+            total_weight += 0;
         }
 
         lossLocal.SetValue((uint32_t)idx, cur_loss);
@@ -158,8 +150,8 @@ private:
     uint32_t tile_size;
     uint32_t last_tile_size;
 
-    float total_loss;   
-    float total_weight; 
+    int total_loss;   
+    int total_weight; 
 };
 
 extern "C" __global__ __aicore__ void nll_loss(GM_ADDR x, GM_ADDR target, GM_ADDR weight, GM_ADDR y, GM_ADDR total_weight_addr, GM_ADDR workspace, GM_ADDR tiling) {
