@@ -90,10 +90,9 @@ public:
 private:
     __aicore__ inline void CopyIn(int32_t idx, int32_t buf_idx) {
         // 从inQueueIN分配x和target的本地张量
-        // 先分配x的数据区域（class_num个DTYPE_X）
-        LocalTensor<DTYPE_X> xLocal = inQueueIN.AllocTensor<DTYPE_X>(class_num);
-        // 再分配target的数据区域（1个int32_t）
-        LocalTensor<int32_t> targetLocal = inQueueIN.AllocTensor<int32_t>(1);
+        // 不再指定数量参数，直接调用AllocTensor
+        LocalTensor<DTYPE_X> xLocal = inQueueIN.AllocTensor<DTYPE_X>();
+        LocalTensor<int32_t> targetLocal = inQueueIN.AllocTensor<int32_t>();
 
         // 加载x和target
         DataCopy(xLocal, xGm[idx * class_num], class_num);
