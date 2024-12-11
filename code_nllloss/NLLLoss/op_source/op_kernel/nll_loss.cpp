@@ -58,18 +58,17 @@ public:
         }
 
         // 根据reduction方式处理
-        // 使用float进行计算，再转换回DTYPE_X写入
-        DTYPE_X final_y = (DTYPE_X)0;
-        DTYPE_X final_tw = (DTYPE_X)0;
+        DTYPE_X final_y = 0;
+        DTYPE_X final_tw = 0;
 
         if (this->mode == 1) { // mean
-            float output = 0.0f;
-            if (total_weight_f != 0.0f) {
+            DTYPE_X output = 0;
+            if (total_weight_f != 0) {
                 output = total_loss_f / total_weight_f;
             }
-            final_y = (DTYPE_X)output;
+            final_y = output;
         } else if (this->mode == 2) { // sum
-            final_y = (DTYPE_X)total_loss_f;
+            final_y = total_loss_f;
         } else { // none
             // 将lossLocal中的损失复制到yGm
             DataCopy(yGm[0], lossLocal, batch_size);
@@ -79,7 +78,7 @@ public:
             yGm.SetValue(0, final_y);
         }
 
-        final_tw = (DTYPE_X)total_weight_f;
+        final_tw = total_weight_f;
         totalWeightGm.SetValue(0, final_tw);
 
         // 释放缓冲区
@@ -111,13 +110,13 @@ private:
         // 获取target值
         int32_t target_index = targetLocal.GetValue(0);
 
-        float cur_loss = 0.0f;
-        float cur_weight = 0.0f;
+        DTYPE_X cur_loss = 0;
+        DTYPE_X cur_weight = 0;
 
         if (target_index != this->ignore_index && target_index >= 0 && target_index < (int32_t)this->class_num) {
             // 从xLocal和weightLocal中取出值并转float计算
-            float input_value = (float)xLocal.GetValue((uint32_t)target_index);
-            float weight_value = (float)weightLocal.GetValue((uint32_t)target_index);
+            DTYPE_X input_value = xLocal.GetValue((uint32_t)target_index);
+            DTYPE_X weight_value = weightLocal.GetValue((uint32_t)target_index);
 
             // 计算损失
             cur_loss = -input_value * weight_value;
@@ -125,7 +124,7 @@ private:
         }
 
         // 将cur_loss转换回DTYPE_X存入lossLocal
-        lossLocal.SetValue(idx, (DTYPE_X)cur_loss);
+        lossLocal.SetValue(idx, cur_loss);
 
         // 累加total_loss和total_weight(使用float累积)
         total_loss_f += cur_loss;
@@ -155,8 +154,8 @@ private:
     uint32_t tile_size;
     uint32_t last_tile_size;
 
-    float total_loss_f;    // 用float累积
-    float total_weight_f;  // 用float累积
+    DTYPE_X total_loss_f;  
+    DTYPE_X total_weight_f; 
 };
 
 extern "C" __global__ __aicore__ void nll_loss(GM_ADDR x, GM_ADDR target, GM_ADDR weight, GM_ADDR y, GM_ADDR total_weight, GM_ADDR workspace, GM_ADDR tiling) {
