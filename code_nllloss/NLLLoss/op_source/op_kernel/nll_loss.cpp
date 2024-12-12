@@ -127,8 +127,8 @@ private:
         lossLocal.SetValue(idx, cur_loss);
 
         // 累加total_loss和total_weight(使用float累积)
-        total_loss_f += cur_loss;
-        total_weight_f += cur_weight;
+        total_loss_f = total_loss_f + cur_loss;
+        total_weight_f = total_weight_f + cur_weight;
 
         inQueueIN.FreeTensor(xLocal);
         inQueueIN.FreeTensor(targetLocal);
